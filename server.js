@@ -40,7 +40,7 @@ async function iniciarBanco() {
 
   await run('INSERT OR IGNORE INTO config VALUES(?,?)', 'segredo', crypto.randomBytes(24).toString('hex'));
   const seg = await get("SELECT valor FROM config WHERE chave='segredo'");
-  console.log('Segredo do jogo (não mostre a ninguém):', seg.valor);
+  console.log('Segredo do jogo:', seg.valor);
 }
 
 const MP = process.env.MP_TOKEN;
@@ -179,65 +179,72 @@ app.get('/api/pix/:id', logado, async (req, res) => {
         const d = await mp('', { transaction_amount: total / 100, description: 'Pedido ' + o.id, payment_method_id: 'pix', external_reference: String(o.id), payer: { email: o.email } }, 'pedido-' + o.id + '-' + o.data);
         const t = d.point_of_interaction.transaction_data;
         Object.assign(o, { mp_id: String(d.id), mp_codigo: t.qr_code, mp_qr: 'data:image/png;base64,' + t.qr_code_base64 });
-await run('UPDATE orders SET mp_id=?, mp_codigo=?, mp_qr=? WHERE id=?', o.mp_id, o.mp_codigo, o.mp_qr, o.id);
-}
-return res.json({ codigo: o.mp_codigo, qr: o.mp_qr, total, itens: JSON.parse(o.itens) });
-} catch (e) { console.error(e.message); return erro(res, 'Não consegui gerar o Pix. Tente de novo.'); }
-}
-const { pix, nome = 'LOJA' } = await config();
-if (!pix) return erro(res, 'A loja ainda não cadastrou a chave Pix.');
-const codigo = copiaECola(pix.trim(), total, o.id, nome);
-res.json({ codigo, qr: await QRCode.toDataURL(codigo, { width: 240, margin: 2 }), total, itens: JSON.parse(o.itens) });
+        await run('UPDATE orders SET mp_id=?, mp_codigo=?, mp_qr=? WHERE id=?', o.mp_id, o.mp_codigo, o.mp_qr, o.id);
+      }
+      return res.json({ codigo: o.mp_codigo, qr: o.mp_qr, total, itens: JSON.parse(o.itens) });
+    } catch (e) { console.error(e.message); return erro(res, 'Não consegui gerar o Pix. Tente de novo.'); }
+  }
+  const { pix, nome = 'LOJA' } = await config();
+  if (!pix) return erro(res, 'A loja ainda não cadastrou a chave Pix.');
+  const codigo = copiaECola(pix.trim(), total, o.id, nome);
+  res.json({ codigo, qr: await QRCode.toDataURL(codigo, { width: 240, margin: 2 }), total, itens: JSON.parse(o.itens) });
 });
+
 app.get('/api/pedidos', logado, async (req, res) => {
-const pendentes = await all("SELECT * FROM orders WHERE uid=? AND status='pendente' AND mp_id IS NOT NULL ORDER BY id DESC LIMIT 5", req.user.id);
-for (const o of pendentes) await conferir(o);
-const filtro = req.user.admin ? '' : 'WHERE o.uid=' + Number(req.user.id);
-const cfg = await config();
-const pedidos = await all('SELECT o.*, u.user FROM orders o JOIN users u ON u.id=o.uid ' + filtro + ' ORDER BY o.id DESC');
-res.json({ pix: cfg.pix || '', pedidos });
+  const pendentes = await all("SELECT * FROM orders WHERE uid=? AND status='pendente' AND mp_id IS NOT NULL ORDER BY id DESC LIMIT 5", req.user.id);
+  for (const o of pendentes) await conferir(o);
+  const filtro = req.user.admin ? '' : 'WHERE o.uid=' + Number(req.user.id);
+  const cfg = await config();
+  const pedidos = await all('SELECT o.*, u.user FROM orders o JOIN users u ON u.id=o.uid ' + filtro + ' ORDER BY o.id DESC');
+  res.json({ pix: cfg.pix || '', pedidos });
 });
+
 app.post('/api/admin/item', admin, async (req, res) => {
-const { id, nome, categoria, preco, imagem = '', descricao = '', ativo } = req.body;
-if (!nome || !categoria || !Number.isInteger(preco) || preco < 1) return erro(res, 'Preencha nome, categoria e preço.');
-const v = [String(nome), String(categoria), preco, String(imagem), String(descricao), ativo ? 1 : 0];
-let alvo;
-if (id) {
-await run('UPDATE items SET nome=?,categoria=?,preco=?,imagem=?,descricao=?,ativo=? WHERE id=?', ...v, Number(id));
-alvo = Number(id);
-} else {
-const novo = await run('INSERT INTO items(nome,categoria,preco,imagem,descricao,ativo) VALUES(?,?,?,?,?,?)', ...v);
-alvo = novo.lastInsertRowid;
-}
-await run('UPDATE items SET formato=?, tamanho=? WHERE id=?', ['1/1', '4/5'].includes(req.body.formato) ? req.body.formato : '', req.body.tamanho === 'grande' ? 'grande' : '', alvo);
-res.json({ ok: true });
+  const { id, nome, categoria, preco, imagem = '', descricao = '', ativo } = req.body;
+  if (!nome || !categoria || !Number.isInteger(preco) || preco < 1) return erro(res, 'Preencha nome, categoria e preço.');
+  const v = [String(nome), String(categoria), preco, String(imagem), String(descricao), ativo ? 1 : 0];
+  let alvo;
+  if (id) {
+    await run('UPDATE items SET nome=?,categoria=?,preco=?,imagem=?,descricao=?,ativo=? WHERE id=?', ...v, Number(id));
+    alvo = Number(id);
+  } else {
+    const novo = await run('INSERT INTO items(nome,categoria,preco,imagem,descricao,ativo) VALUES(?,?,?,?,?,?)', ...v);
+    alvo = novo.lastInsertRowid;
+  }
+  await run('UPDATE items SET formato=?, tamanho=? WHERE id=?', ['1/1', '4/5'].includes(req.body.formato) ? req.body.formato : '', req.body.tamanho === 'grande' ? 'grande' : '', alvo);
+  res.json({ ok: true });
 });
+
 app.delete('/api/admin/item/:id', admin, async (req, res) => {
-await run('DELETE FROM items WHERE id=?', Number(req.params.id));
-res.json({ ok: true });
+  await run('DELETE FROM items WHERE id=?', Number(req.params.id));
+  res.json({ ok: true });
 });
+
 app.post('/api/admin/pedido/:id', admin, async (req, res) => {
-if (!['pendente', 'pago', 'entregue', 'cancelado'].includes(req.body.status)) return erro(res, 'Status inválido.');
-await run('UPDATE orders SET status=? WHERE id=?', req.body.status, Number(req.params.id));
-if (['pago', 'entregue'].includes(req.body.status))
-await run('UPDATE orders SET key=? WHERE id=? AND key IS NULL', novaKey(), Number(req.params.id));
-res.json({ ok: true });
+  if (!['pendente', 'pago', 'entregue', 'cancelado'].includes(req.body.status)) return erro(res, 'Status inválido.');
+  await run('UPDATE orders SET status=? WHERE id=?', req.body.status, Number(req.params.id));
+  if (['pago', 'entregue'].includes(req.body.status))
+    await run('UPDATE orders SET key=? WHERE id=? AND key IS NULL', novaKey(), Number(req.params.id));
+  res.json({ ok: true });
 });
+
 app.get('/api/admin/config', admin, async (req, res) => res.json(await config()));
 app.post('/api/admin/config', admin, async (req, res) => {
-for (const k of ['nome', 'slogan', 'pix', 'discord', 'termos', 'banner_capa', 'cor_principal', 'largura_card', 'proporcao_foto', 'altura_capa', 'largura_site'])
-await run('INSERT OR REPLACE INTO config VALUES(?,?)', k, String(req.body[k] || ''));
-res.json({ ok: true });
+  for (const k of ['nome', 'slogan', 'pix', 'discord', 'termos', 'banner_capa', 'cor_principal', 'largura_card', 'proporcao_foto', 'altura_capa', 'largura_site'])
+    await run('INSERT OR REPLACE INTO config VALUES(?,?)', k, String(req.body[k] || ''));
+  res.json({ ok: true });
 });
+
 app.post('/api/jogo/resgatar', async (req, res) => {
-const { segredo, key, nick } = req.body;
-const cfg = await config();
-if (segredo !== cfg.segredo) return res.status(403).json({ erro: 'Segredo errado.' });
-const o = await get("SELECT * FROM orders WHERE key=? AND status IN ('pago','entregue')", String(key || '').trim().toUpperCase());
-if (!o || !nick) return erro(res, 'Key inválida.');
-if (o.nick && o.nick.toLowerCase() !== String(nick).toLowerCase()) return erro(res, 'Essa key é de outra conta.');
-if (o.usado_por) return erro(res, 'Essa key já foi usada.');
-await run("UPDATE orders SET usado_por=?, status='entregue' WHERE id=?", String(nick), o.id);
-res.json({ ok: true, itens: JSON.parse(o.itens) });
+  const { segredo, key, nick } = req.body;
+  const cfg = await config();
+  if (segredo !== cfg.segredo) return res.status(403).json({ erro: 'Segredo errado.' });
+  const o = await get("SELECT * FROM orders WHERE key=? AND status IN ('pago','entregue')", String(key || '').trim().toUpperCase());
+  if (!o || !nick) return erro(res, 'Key inválida.');
+  if (o.nick && o.nick.toLowerCase() !== String(nick).toLowerCase()) return erro(res, 'Essa key é de outra conta.');
+  if (o.usado_por) return erro(res, 'Essa key já foi usada.');
+  await run("UPDATE orders SET usado_por=?, status='entregue' WHERE id=?", String(nick), o.id);
+  res.json({ ok: true, itens: JSON.parse(o.itens) });
 });
+
 module.exports = app;
