@@ -3,8 +3,8 @@ const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { createClient } = require('@libsql/client');
 const db = createClient({
-url: process.env.TURSO_URL,
-authToken: process.env.TURSO_TOKEN,
+url: process.env.TURSO_DATABASE_URL || process.env.TURSO_URL,
+authToken: process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN,
 });
 const all = async (sql, ...args) => (await db.execute({ sql, args })).rows;
 const get = async (sql, ...args) => (await db.execute({ sql, args })).rows[0];
@@ -12,7 +12,6 @@ const run = async (sql, ...args) => {
 const r = await db.execute({ sql, args });
 return { lastInsertRowid: Number(r.lastInsertRowid) };
 };
-// senhas nunca são salvas em texto puro
 const hash = (s, salt = crypto.randomBytes(16).toString('hex')) =>
 salt + ':' + crypto.scryptSync(s, salt, 32).toString('hex');
 const confere = (s, h) => crypto.timingSafeEqual(Buffer.from(hash(s, h.split(':')[0])), Buffer.from(h));
@@ -36,7 +35,6 @@ await run('INSERT OR IGNORE INTO config VALUES(?,?)', 'segredo', crypto.randomBy
 const seg = await get("SELECT valor FROM config WHERE chave='segredo'");
 console.log('Segredo do jogo (não mostre a ninguém):', seg.valor);
 }
-// o token fica numa variável de ambiente, nunca no código
 const MP = process.env.MP_TOKEN;
 async function mp(caminho, corpo, chaveUnica) {
 const r = await fetch('mercadopago.com' + caminho, {
@@ -49,7 +47,6 @@ if (!r.ok) throw new Error('Mercado Pago: ' + r.status + ' ' + d.message);
 return d;
 }
 const novaKey = () => Array.from({ length: 12 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[crypto.randomInt(26)]).join('');
-// pergunta ao Mercado Pago; se aprovou o valor certo, marca pago e cria a key
 async function conferir(o) {
 if (!MP || !o.mp_id || o.status !== 'pendente') return;
 try {
@@ -58,18 +55,13 @@ if (d.status === 'approved' && Math.round(d.transaction_amount * 100) === Number
 await run("UPDATE orders SET status='pago', key=COALESCE(key,?) WHERE id=? AND status='pendente'", novaKey(), o.id);
 } catch (e) { console.error(e.message); }
 }
-// confere os pedidos recentes mesmo com a página do cliente fechada
-setInterval(async () => {
-try {
-const pendentes = await all("SELECT * FROM orders WHERE status='pendente' AND mp_id IS NOT NULL ORDER BY id DESC LIMIT 30");
-for (const o of pendentes) await conferir(o);
-} catch (e) { console.error(e.message); }
-}, 30000);
 const app = express();
 app.use(express.json({ limit: '3mb' }));
 app.use(express.static(__dirname + '/public', { setHeaders: r => r.setHeader('Cache-Control', 'no-store') }));
+let pronto = false;
 app.use(async (req, res, next) => {
 try {
+if (!pronto) { await iniciarBanco(); pronto = true; }
 const token = /sid=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
 req.token = token;
 req.user = token ? await get('SELECT u.id,u.user,u.admin FROM sessions s JOIN users u ON u.id=s.uid WHERE token=? AND expira>?', token, Date.now()) : null;
@@ -114,7 +106,6 @@ const { pix, segredo, ...publica } = await config();
 const itens = req.user ? await all(SELECT * FROM items ${req.user.admin ? '' : 'WHERE ativo=1'} ORDER BY categoria, preco) : [];
 res.json({ user: req.user || null, config: { ...publica, automatico: !!MP }, itens });
 });
-// pergunta ao Roblox se o nick existe
 async function contaRoblox(nick) {
 const r = await fetch('roblox.com', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usernames: [String(nick)] }) });
 return (await r.json()).data?.[0];
@@ -127,7 +118,6 @@ const f = await (await fetch(https://roblox.com{u.id}&size=150x150&format=Png)).
 res.json({ nick: u.name, nome: u.displayName, foto: f.data?.[0]?.imageUrl || '' });
 } catch { erro(res, 'O Roblox não respondeu. Tente de novo.'); }
 });
-// o preço vem SEMPRE do banco, nunca do navegador
 app.post('/api/pedidos', logado, async (req, res) => {
 const nick = String(req.body.nick || '').trim();
 if (!/^\w{3,20}$/.test(nick)) return erro(res, 'Verifique o nick que vai receber.');
@@ -146,7 +136,6 @@ const novo = await run('INSERT INTO orders(uid,itens,total,data,nick) VALUES(?,?
 await run('UPDATE orders SET email=? WHERE id=?', email, novo.lastInsertRowid);
 res.json({ id: novo.lastInsertRowid });
 });
-// monta o "copia e cola" no padrão do Banco Central
 function copiaECola(chave, centavos, pedido, loja) {
 const campo = (id, v) => id + String(v.length).padStart(2, '0') + v;
 const nome = loja.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').slice(0, 25) || 'LOJA';
@@ -220,7 +209,6 @@ for (const k of ['nome', 'slogan', 'pix', 'discord', 'termos', 'banner_capa', 'c
 await run('INSERT OR REPLACE INTO config VALUES(?,?)', k, String(req.body[k] || ''));
 res.json({ ok: true });
 });
-// o jogo vai chamar isto quando o jogador digitar a key
 app.post('/api/jogo/resgatar', async (req, res) => {
 const { segredo, key, nick } = req.body;
 const cfg = await config();
@@ -231,11 +219,5 @@ if (o.nick && o.nick.toLowerCase() !== String(nick).toLowerCase()) return erro(r
 if (o.usado_por) return erro(res, 'Essa key já foi usada.');
 await run("UPDATE orders SET usado_por=?, status='entregue' WHERE id=?", String(nick), o.id);
 res.json({ ok: true, itens: JSON.parse(o.itens) });
-});
-const PORT = process.env.PORT || 3000;
-let pronto = false;
-app.use(async (req, res, next) => {
-  if (!pronto) { await iniciarBanco(); pronto = true; }
-  next();
 });
 module.exports = app;
