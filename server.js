@@ -233,9 +233,9 @@ await run("UPDATE orders SET usado_por=?, status='entregue' WHERE id=?", String(
 res.json({ ok: true, itens: JSON.parse(o.itens) });
 });
 const PORT = process.env.PORT || 3000;
-iniciarBanco().then(() => {
-app.listen(PORT, () => console.log(VERSÃO 13 (Turso) - Loja no ar na porta ${PORT}));
-}).catch(err => {
-console.error('Erro ao conectar no Turso:', err);
-process.exit(1);
+let pronto = false;
+app.use(async (req, res, next) => {
+  if (!pronto) { await iniciarBanco(); pronto = true; }
+  next();
 });
+module.exports = app;
