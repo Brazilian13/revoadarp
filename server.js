@@ -21,21 +21,21 @@ const confere = (s, h) => crypto.timingSafeEqual(Buffer.from(hash(s, h.split(':'
 
 async function iniciarBanco() {
   await db.batch([
-    `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, user TEXT UNIQUE COLLATE NOCASE, senha TEXT, admin INTEGER DEFAULT 0)`,
-    `CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, expira INTEGER)`,
-    `CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, nome TEXT, categoria TEXT, preco INTEGER, imagem TEXT, descricao TEXT, ativo INTEGER DEFAULT 1)`,
-    `CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, uid INTEGER, itens TEXT, total INTEGER, status TEXT DEFAULT 'pendente', data TEXT)`,
-    `CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT)`
+    "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, user TEXT UNIQUE COLLATE NOCASE, senha TEXT, admin INTEGER DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, expira INTEGER)",
+    "CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, nome TEXT, categoria TEXT, preco INTEGER, imagem TEXT, descricao TEXT, ativo INTEGER DEFAULT 1)",
+    "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, uid INTEGER, itens TEXT, total INTEGER, status TEXT DEFAULT 'pendente', data TEXT)",
+    "CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT)"
   ], "write");
 
-  for (const c of ['key', 'usado_por', 'nick']) { try { await run(`ALTER TABLE orders ADD COLUMN ${c} TEXT`); } catch {} }
-  for (const c of ['formato', 'tamanho']) { try { await run(`ALTER TABLE items ADD COLUMN ${c} TEXT`); } catch {} }
-  for (const c of ['email', 'mp_id', 'mp_codigo', 'mp_qr']) { try { await run(`ALTER TABLE orders ADD COLUMN ${c} TEXT`); } catch {} }
+  for (const c of ['key', 'usado_por', 'nick']) { try { await run("ALTER TABLE orders ADD COLUMN " + c + " TEXT"); } catch {} }
+  for (const c of ['formato', 'tamanho']) { try { await run("ALTER TABLE items ADD COLUMN " + c + " TEXT"); } catch {} }
+  for (const c of ['email', 'mp_id', 'mp_codigo', 'mp_qr']) { try { await run("ALTER TABLE orders ADD COLUMN " + c + " TEXT"); } catch {} }
 
   if (!(await get('SELECT 1 FROM users WHERE admin=1'))) {
     const senha = crypto.randomBytes(6).toString('hex');
     await run('INSERT INTO users(user,senha,admin) VALUES(?,?,1)', 'admin', hash(senha));
-    console.log(`\n  ADMIN CRIADO -> usuario: admin  senha: ${senha}  (anote!)\n`);
+    console.log('\n  ADMIN CRIADO -> usuario: admin  senha: ' + senha + '  (anote!)\n');
   }
 
   await run('INSERT OR IGNORE INTO config VALUES(?,?)', 'segredo', crypto.randomBytes(24).toString('hex'));
@@ -119,7 +119,7 @@ app.post('/api/sair', async (req, res) => {
 const config = async () => Object.fromEntries((await all('SELECT * FROM config')).map(c => [c.chave, c.valor]));
 app.get('/api/inicio', async (req, res) => {
   const { pix, segredo, ...publica } = await config();
-  const itens = req.user ? await all(`SELECT * FROM items ${req.user.admin ? '' : 'WHERE ativo=1'} ORDER BY categoria, preco`) : [];
+  const itens = req.user ? await all('SELECT * FROM items ' + (req.user.admin ? '' : 'WHERE ativo=1') + ' ORDER BY categoria, preco') : [];
   res.json({ user: req.user || null, config: { ...publica, automatico: !!MP }, itens });
 });
 
@@ -131,7 +131,7 @@ app.get('/api/roblox/:nick', logado, async (req, res) => {
   try {
     const u = await contaRoblox(req.params.nick);
     if (!u) return erro(res, 'Não achei essa conta no Roblox.');
-    const f = await (await fetch(`https://roblox.com{u.id}&size=150x150&format=Png`)).json();
+    const f = await (await fetch('https://roblox.com' + u.id + '&size=150x150&format=Png')).json();
     res.json({ nick: u.name, nome: u.displayName, foto: f.data?.[0]?.imageUrl || '' });
   } catch { erro(res, 'O Roblox não respondeu. Tente de novo.'); }
 });
@@ -194,7 +194,7 @@ const pendentes = await all("SELECT * FROM orders WHERE uid=? AND status='penden
 for (const o of pendentes) await conferir(o);
 const filtro = req.user.admin ? '' : 'WHERE o.uid=' + Number(req.user.id);
 const cfg = await config();
-const pedidos = await all(SELECT o.*, u.user FROM orders o JOIN users u ON u.id=o.uid ${filtro} ORDER BY o.id DESC);
+const pedidos = await all('SELECT o.*, u.user FROM orders o JOIN users u ON u.id=o.uid ' + filtro + ' ORDER BY o.id DESC');
 res.json({ pix: cfg.pix || '', pedidos });
 });
 app.post('/api/admin/item', admin, async (req, res) => {
