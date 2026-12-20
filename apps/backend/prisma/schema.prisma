@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  email              String?   @unique
+  username           String    @unique
+  displayName        String
+  passwordHash       String?
+  discordId          String?   @unique
+  discordUsername    String?
+  avatarUrl          String?
+  isAdmin            Boolean   @default(false)
+  isStaff            Boolean   @default(false)
+  lastLoginAt        DateTime? 
+  lastCharacterName  String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  characters         Character[]
+  whitelistApps      WhitelistApplication[]
+  vipPurchases       VipPurchase[]
+  tickets            Ticket[]
+  ticketMessages     TicketMessage[]
+  newsPosts          NewsPost[]         @relation("NewsPostAuthor")
+  assignedTickets    Ticket[]           @relation("TicketAssignee")
+  reviewedWhitelist  WhitelistApplication[] @relation("WhitelistReviewer")
+}
+
+model Character {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WhitelistApplication {
+  id            String   @id @default(cuid())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  mode          WhitelistMode
+  answers       Json
+  status        WhitelistStatus @default(PENDING)
+  score         Int?
+  reviewer      User?    @relation("WhitelistReviewer", fields: [reviewerId], references: [id])
+  reviewerId    String?
+  reviewerNotes String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+enum WhitelistMode {
+  OBJECTIVE
+  SUBJECTIVE
+}
+
+enum WhitelistStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  AUTO_APPROVED
+}
+
+model VipPlan {
+  id            String        @id @default(cuid())
+  name          String
+  slug          String        @unique
+  description   String
+  priceCents    Int
+  currency      String        @default("BRL")
+  durationDays  Int
+  benefits      Json
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  purchases     VipPurchase[]
+}
+
+model VipPurchase {
+  id               String      @id @default(cuid())
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String
+  vipPlan          VipPlan     @relation(fields: [vipPlanId], references: [id], onDelete: Restrict)
+  vipPlanId        String
+  status           VipPurchaseStatus @default(PENDING)
+  paymentProvider  PaymentProvider
+  paymentReference String?
+  amountCents      Int
+  currency         String       @default("BRL")
+  characterName    String?
+  expiresAt        DateTime?
+  deliveredAt      DateTime?
+  deliveryStatus   DeliveryStatus @default(PENDING)
+  notes            String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+enum VipPurchaseStatus {
+  PENDING
+  PAID
+  REFUNDED
+  CANCELED
+}
+
+enum PaymentProvider {
+  MANUAL
+  PAYPAL
+  MERCADOPAGO
+}
+
+enum DeliveryStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model Ticket {
+  id             String          @id @default(cuid())
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  subject        String
+  category       String
+  status         TicketStatus    @default(OPEN)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  messages       TicketMessage[]
+  assignedAdmin  User?           @relation("TicketAssignee", fields: [assignedAdminId], references: [id])
+  assignedAdminId String?
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticketId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+}
+
+  model NewsPost {
+    id          String   @id @default(cuid())
+    title       String
+    content     String
+    isPublished Boolean  @default(false)
+    visibility  NewsVisibility @default(PUBLIC)
+    createdAt   DateTime @default(now())
+    updatedAt   DateTime @updatedAt
+    publishedAt DateTime?
+    author      User?    @relation("NewsPostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+    authorId    String?
+  }
+
+enum NewsVisibility {
+  PUBLIC
+  MEMBERS
+  ADMINS
+}
+
+model SiteCustomization {
+  id               Int      @id @default(1)
+  siteName         String   @default("Minha Cidade FiveM")
+  primaryColor     String   @default("#1F2937")
+  secondaryColor   String   @default("#111827")
+  accentColor      String   @default("#10B981")
+  logoUrl          String? 
+  faviconUrl       String?
+  heroTitle        String   @default("Bem-vindo à cidade!")
+  heroSubtitle     String   @default("Prepare-se para viver uma nova experiência roleplay.")
+  announcementText String?
+  updatedAt        DateTime @updatedAt
+}
+
+model PaymentSettings {
+  id                    Int     @id @default(1)
+  paypalClientId        String?
+  paypalClientSecret    String?
+  paypalEnabled         Boolean @default(false)
+  mercadoPagoPublicKey  String?
+  mercadoPagoAccessToken String?
+  mercadoPagoEnabled    Boolean @default(false)
+  manualPaymentEnabled  Boolean @default(true)
+  updatedAt             DateTime @updatedAt
+}
+
+model DiscordConfig {
+  id                Int     @id @default(1)
+  guildId           String?
+  adminRoleIds      String[] @default([])
+  vipRoleIds        String[] @default([])
+  whitelistRoleId   String?
+  botToken          String?
+  publicKey         String?
+  inviteUrl         String?
+  updatedAt         DateTime @updatedAt
+}
+
+  model WhitelistForm {
+    id                 Int    @id @default(1)
+    objectiveQuestions Json
+    subjectiveQuestions Json
+    autoApprovalScore  Int    @default(70)
+    updatedAt          DateTime @updatedAt
+  }
+
+model IntegrationLog {
+  id          String   @id @default(cuid())
+  context     String
+  payload     Json
+  status      String
+  createdAt   DateTime @default(now())
+}
+
+model OAuthState {
+  id        String   @id @default(cuid())
+  state     String   @unique
+  provider  String
+  createdAt DateTime @default(now())
+}

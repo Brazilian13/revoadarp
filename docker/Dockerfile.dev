@@ -1,0 +1,14 @@
+FROM node:20-slim
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/backend/package.json apps/backend/
+COPY apps/frontend/package.json apps/frontend/
+
+RUN npm install
+
+ENV PATH="/app/node_modules/.bin:$PATH" \
+    NODE_ENV=development
+
+CMD ["npm", "run", "dev"]
